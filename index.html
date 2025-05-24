@@ -76,6 +76,54 @@
             color: #dc3545;
             font-size: 18px;
         }
+        .visitors-section {
+            margin-top: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            text-align: left;
+        }
+        .visitors-section h3 {
+            margin-top: 0;
+            color: #667eea;
+            text-align: center;
+        }
+        .visitor-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px;
+            margin: 8px 0;
+            background: white;
+            border-radius: 8px;
+            border: 1px solid #e9ecef;
+        }
+        .visitor-avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            object-fit: cover;
+        }
+        .visitor-info {
+            flex: 1;
+        }
+        .visitor-username {
+            font-weight: bold;
+            color: #333;
+        }
+        .visitor-count {
+            background: #667eea;
+            color: white;
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        .loading-visitors {
+            text-align: center;
+            color: #666;
+            padding: 20px;
+        }
     </style>
 </head>
 <body>
@@ -126,6 +174,68 @@
             window.location.href = redirectUrl;
         }
 
+        // Initialize WebsimSocket
+        const room = new WebsimSocket();
+
+        async function trackVisit(user) {
+            if (!user) return;
+            
+            try {
+                await room.collection('visit').create({
+                    visited_user_id: user.id,
+                    visited_username: user.username
+                });
+            } catch (error) {
+                console.error('Error tracking visit:', error);
+            }
+        }
+
+        function aggregateVisitCounts(visits) {
+            const userCounts = {};
+            
+            visits.forEach(visit => {
+                const username = visit.visited_username || visit.username;
+                const userId = visit.visited_user_id || visit.user_id;
+                
+                if (username) {
+                    if (!userCounts[username]) {
+                        userCounts[username] = {
+                            username,
+                            userId,
+                            count: 0
+                        };
+                    }
+                    userCounts[username].count++;
+                }
+            });
+            
+            return Object.values(userCounts).sort((a, b) => b.count - a.count);
+        }
+
+        function renderVisitors(visitCounts) {
+            const visitorsHtml = visitCounts.length > 0 ? 
+                visitCounts.map(visitor => `
+                    <div class="visitor-item">
+                        <img src="https://images.websim.com/avatar/${visitor.username}" 
+                             alt="${visitor.username}'s avatar" 
+                             class="visitor-avatar"
+                             onerror="this.src='data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHZpZXdCb3g9IjAgMCA0MCA0MCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjZGRkIi8+Cjx0ZXh0IHg9IjIwIiB5PSIyNCIgZm9udC1mYW1pbHk9IkFyaWFsIiBmb250LXNpemU9IjEwIiBmaWxsPSIjOTk5IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5Vc2VyPC90ZXh0Pgo8L3N2Zz4='">
+                        <div class="visitor-info">
+                            <div class="visitor-username">@${visitor.username}</div>
+                        </div>
+                        <div class="visitor-count">${visitor.count}</div>
+                    </div>
+                `).join('') :
+                '<div class="loading-visitors">No visitors yet</div>';
+
+            return `
+                <div class="visitors-section">
+                    <h3>Recent Visitors (${visitCounts.reduce((sum, v) => sum + v.count, 0)} total visits)</h3>
+                    ${visitorsHtml}
+                </div>
+            `;
+        }
+
         function renderUserCard(user) {
             const content = document.getElementById('content');
             
@@ -140,7 +250,20 @@
                         <p>Add <code>?callback=your-url</code> to use this as an API endpoint.</p>
                         <p>Example: <code>${window.location.href}?callback=https://example.com/handle-user</code></p>
                     </div>
+                    <div class="visitors-section">
+                        <h3>Recent Visitors</h3>
+                        <div class="loading-visitors">Loading visitors...</div>
+                    </div>
                 `;
+                
+                // Still show visitors even if no user logged in
+                room.collection('visit').subscribe(function(visits) {
+                    const visitCounts = aggregateVisitCounts(visits);
+                    const visitorsSection = document.querySelector('.visitors-section');
+                    if (visitorsSection) {
+                        visitorsSection.outerHTML = renderVisitors(visitCounts);
+                    }
+                });
                 return;
             }
 
@@ -158,13 +281,29 @@
                     <p>Example: <code>${window.location.href}?callback=https://example.com/handle-user</code></p>
                     <p>The callback will receive user data as JSON in the <code>data</code> parameter.</p>
                 </div>
+                <div class="visitors-section">
+                    <h3>Recent Visitors</h3>
+                    <div class="loading-visitors">Loading visitors...</div>
+                </div>
             `;
+
+            // Subscribe to visitor updates
+            room.collection('visit').subscribe(function(visits) {
+                const visitCounts = aggregateVisitCounts(visits);
+                const visitorsSection = document.querySelector('.visitors-section');
+                if (visitorsSection) {
+                    visitorsSection.outerHTML = renderVisitors(visitCounts);
+                }
+            });
         }
 
         async function init() {
             const callbackUrl = getCallbackUrl();
             const user = await getUserInfo();
             const userData = createUserJSON(user);
+
+            // Track this visit
+            await trackVisit(user);
 
             if (callbackUrl) {
                 // API mode: redirect to callback with data
@@ -181,4 +320,3 @@
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
 </body>
 </html>
-
