@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>User Info API</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            margin: 0;
+            padding: 20px;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .container {
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            text-align: center;
+            max-width: 500px;
+            width: 100%;
+        }
+        .user-card {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+        }
+        .avatar {
+            width: 100px;
+            height: 100px;
+            border-radius: 50%;
+            border: 4px solid #667eea;
+            object-fit: cover;
+        }
+        .username {
+            font-size: 24px;
+            font-weight: bold;
+            color: #333;
+            margin: 0;
+        }
+        .user-id {
+            font-size: 14px;
+            color: #666;
+            font-family: monospace;
+            background: #f5f5f5;
+            padding: 8px 12px;
+            border-radius: 8px;
+        }
+        .api-info {
+            margin-top: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            text-align: left;
+        }
+        .api-info h3 {
+            margin-top: 0;
+            color: #667eea;
+        }
+        .api-info code {
+            background: #e9ecef;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: monospace;
+        }
+        .loading {
+            font-size: 18px;
+            color: #666;
+        }
+        .error {
+            color: #dc3545;
+            font-size: 18px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div id="content">
+            <div class="loading">Loading user information...</div>
+        </div>
+    </div>
+
+    <script>
+        async function getUserInfo() {
+            try {
+                const user = await window.websim.getUser();
+                return user;
+            } catch (error) {
+                console.error('Error getting user info:', error);
+                return null;
+            }
+        }
+
+        function getCallbackUrl() {
+            const urlParams = new URLSearchParams(window.location.search);
+            return urlParams.get('callback');
+        }
+
+        function createUserJSON(user) {
+            if (!user) {
+                return {
+                    error: "No user logged in",
+                    user: null
+                };
+            }
+            
+            return {
+                user: {
+                    id: user.id,
+                    username: user.username,
+                    avatar_url: user.avatar_url || `https://images.websim.com/avatar/${user.username}`,
+                    profile_url: `https://websim.com/@${user.username}`
+                }
+            };
+        }
+
+        function redirectToCallback(callbackUrl, userData) {
+            const jsonData = JSON.stringify(userData);
+            const encodedData = encodeURIComponent(jsonData);
+            const redirectUrl = `${callbackUrl}?data=${encodedData}`;
+            window.location.href = redirectUrl;
+        }
+
+        function renderUserCard(user) {
+            const content = document.getElementById('content');
+            
+            if (!user) {
+                content.innerHTML = `
+                    <div class="error">
+                        <h2>No User Found</h2>
+                        <p>You need to be logged in to view your information.</p>
+                    </div>
+                    <div class="api-info">
+                        <h3>API Usage</h3>
+                        <p>Add <code>?callback=your-url</code> to use this as an API endpoint.</p>
+                        <p>Example: <code>${window.location.href}?callback=https://example.com/handle-user</code></p>
+                    </div>
+                `;
+                return;
+            }
+
+            const avatarUrl = user.avatar_url || `https://images.websim.com/avatar/${user.username}`;
+            
+            content.innerHTML = `
+                <div class="user-card">
+                    <img src="${avatarUrl}" alt="${user.username}'s avatar" class="avatar" onerror="this.src='data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgdmlld0JveD0iMCAwIDEwMCAxMDAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiBmaWxsPSIjZGRkIi8+Cjx0ZXh0IHg9IjUwIiB5PSI1NSIgZm9udC1mYW1pbHk9IkFyaWFsIiBmb250LXNpemU9IjE0IiBmaWxsPSIjOTk5IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5Vc2VyPC90ZXh0Pgo8L3N2Zz4='">
+                    <h1 class="username">@${user.username}</h1>
+                    <div class="user-id">${user.id}</div>
+                </div>
+                <div class="api-info">
+                    <h3>API Usage</h3>
+                    <p>Add <code>?callback=your-url</code> to use this as an API endpoint.</p>
+                    <p>Example: <code>${window.location.href}?callback=https://example.com/handle-user</code></p>
+                    <p>The callback will receive user data as JSON in the <code>data</code> parameter.</p>
+                </div>
+            `;
+        }
+
+        async function init() {
+            const callbackUrl = getCallbackUrl();
+            const user = await getUserInfo();
+            const userData = createUserJSON(user);
+
+            if (callbackUrl) {
+                // API mode: redirect to callback with data
+                redirectToCallback(callbackUrl, userData);
+            } else {
+                // Display mode: show user info on page
+                renderUserCard(user);
+            }
+        }
+
+        // Initialize when page loads
+        init();
+    </script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+</body>
+</html>
+
